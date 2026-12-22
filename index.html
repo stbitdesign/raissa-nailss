@@ -56,7 +56,49 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_nCIaDUEg1F3bJ3MHOI-HhQ_ThoDQM5f';
   function renderSlots(busy=[]){slotsEl.innerHTML='';timeInput.value='';if(!dateInput.value){slotsEl.innerHTML='<p class="empty-state">Escolha um dia para consultar os horários.</p>';return}if(isSunday(dateInput.value)){slotsEl.innerHTML='<p class="empty-state">Não há atendimento aos domingos. Escolha outro dia.</p>';return}const now=new Date();allSlots.forEach(t=>{const label=timeLabel(t);const occupied=busy.some(x=>x.appointment_time===t);const past=dateInput.value===new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10)&&label<=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;const b=document.createElement('button');b.type='button';b.textContent=label;b.className='slot '+(occupied||past?'busy':'available');b.disabled=occupied||past;b.title=occupied?'Horário indisponível':past?'Horário já passou':'Selecionar horário';if(!b.disabled)b.addEventListener('click',()=>{document.querySelectorAll('.slot.selected').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');timeInput.value=t});slotsEl.append(b)});}
   async function loadSlots(){feedback.textContent='';if(!dateInput.value){renderSlots();return}if(isSunday(dateInput.value)){renderSlots();return}if(!supabase){renderSlots();feedback.textContent='Agenda demonstrativa: configure o Supabase para consultar e bloquear reservas reais.';return}slotsEl.innerHTML='<p class="empty-state">Consultando horários...</p>';const {data,error}=await supabase.rpc('get_busy_slots',{p_date:dateInput.value});if(error){slotsEl.innerHTML='<p class="empty-state">Erro ao consultar agenda: '+String(error.message||'erro desconhecido').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'</p>';feedback.textContent='Verifique a configuração e as permissões do Supabase.';return}renderSlots(data||[])}
   dateInput.addEventListener('change',loadSlots);serviceSelect.addEventListener('change',()=>{feedback.textContent=''});
-  $('booking-form').addEventListener('submit',async(e)=>{e.preventDefault();feedback.textContent='';if(!supabase){feedback.textContent='O agendamento online ainda precisa ser conectado ao banco de dados. Siga o guia de instalação.';return}const name=$('customer-name').value.trim(),phone=$('customer-phone').value.trim(),service=serviceSelect.value,date=dateInput.value,time=timeInput.value;if(!service||!date||!time||!name||!phone){feedback.textContent='Preencha seus dados e escolha um horário livre.';return}const whatsappWindow=window.open('about:blank','_blank');submit.disabled=true;submit.textContent='Reservando horário...';const price=services.find(s=>s[0]===service)?.[1];const {data,error}=await supabase.rpc('create_booking',{p_customer_name:name,p_customer_phone:phone,p_service_name:service,p_appointment_date:date,p_appointment_time:time,p_price:price});submit.disabled=false;submit.innerHTML='Solicitar pelo WhatsApp <span>↗</span>';if(error){if(whatsappWindow)whatsappWindow.close();feedback.textContent=error.message.includes('duplicate')||error.message.includes('indisponível')?'Esse horário acabou de ser reservado. Escolha outro, por favor.':`Não foi possível reservar: ${error.message}`;await loadSlots();return}const dateBr=date.split('-').reverse().join('/');const message=`Olá, Raissa! Gostaria de confirmar meu agendamento.\nNome: ${name}\nWhatsApp: ${phone}\nServiço: ${service}\nValor: R$ ${price},00\nData: ${dateBr}\nHorário: ${timeLabel(time)}\nCódigo da solicitação: ${data}`;feedback.style.color='var(--green)';const whatsappUrl=`https://wa.me/5579996720257?text=${encodeURIComponent(message)}`;feedback.textContent='Horário reservado por 10 minutos! ';const whatsappLink=document.createElement('a');whatsappLink.href=whatsappUrl;whatsappLink.target='_blank';whatsappLink.rel='noopener';whatsappLink.textContent='Clique aqui para abrir o WhatsApp e enviar sua solicitação.';whatsappLink.style.cssText='color:inherit;text-decoration:underline;font-weight:700';feedback.append(whatsappLink);if(whatsappWindow){whatsappWindow.location.href=whatsappUrl;}await loadSlots();});
+  $('booking-form').addEventListener('submit',async(e)=>{
+    e.preventDefault();
+    feedback.textContent='';
+    if(!supabase){feedback.textContent='O agendamento online ainda precisa ser conectado ao banco de dados. Siga o guia de instalação.';return}
+    const name=$('customer-name').value.trim(),phone=$('customer-phone').value.trim(),service=serviceSelect.value,date=dateInput.value,time=timeInput.value;
+    if(!service||!date||!time||!name||!phone){feedback.textContent='Preencha seus dados e escolha um horário livre.';return}
+
+    // Abre a janela durante o clique do usuário para evitar bloqueio de pop-up.
+    const whatsappWindow=window.open('about:blank','_blank');
+    submit.disabled=true;
+    submit.textContent='Reservando horário...';
+    const price=services.find(s=>s[0]===service)?.[1];
+    const {data,error}=await supabase.rpc('create_booking',{
+      p_customer_name:name,
+      p_customer_phone:phone,
+      p_service_name:service,
+      p_appointment_date:date,
+      p_appointment_time:time,
+      p_price:price
+    });
+    submit.disabled=false;
+    submit.innerHTML='Solicitar pelo WhatsApp <span>↗</span>';
+
+    if(error){
+      if(whatsappWindow) whatsappWindow.close();
+      feedback.textContent=error.message.includes('duplicate')||error.message.includes('indisponível')
+        ?'Esse horário acabou de ser reservado. Escolha outro, por favor.'
+        :`Não foi possível reservar: ${error.message}`;
+      await loadSlots();
+      return;
+    }
+
+    const dateBr=date.split('-').reverse().join('/');
+    const message=`Olá, Raissa! Gostaria de solicitar e confirmar meu agendamento.\n\nNome: ${name}\nWhatsApp: ${phone}\nServiço: ${service}\nValor: R$ ${price},00\nData: ${dateBr}\nHorário: ${timeLabel(time)}\nCódigo da solicitação: ${data}\n\nPor favor, responda por aqui confirmando se o agendamento está confirmado.`;
+    const whatsappUrl=`https://wa.me/5579996720257?text=${encodeURIComponent(message)}`;
+
+    feedback.style.color='var(--green)';
+    feedback.innerHTML='Solicitação registrada! Envie a mensagem no WhatsApp para a Raissa. Ela responderá por lá confirmando o agendamento. Se o WhatsApp não abrir automaticamente, <a href="'+whatsappUrl+'" target="_blank" rel="noopener noreferrer">clique aqui para abrir a conversa com a Raissa</a>.';
+    if(whatsappWindow){
+      whatsappWindow.location.href=whatsappUrl;
+    }
+    await loadSlots();
+  });submit.disabled=false;submit.innerHTML='Solicitar pelo WhatsApp <span>↗</span>';if(error){feedback.textContent=error.message.includes('duplicate')||error.message.includes('indisponível')?'Esse horário acabou de ser reservado. Escolha outro, por favor.':`Não foi possível reservar: ${error.message}`;await loadSlots();return}const dateBr=date.split('-').reverse().join('/');const message=`Olá, Raissa! Gostaria de confirmar meu agendamento.\nNome: ${name}\nWhatsApp: ${phone}\nServiço: ${service}\nValor: R$ ${price},00\nData: ${dateBr}\nHorário: ${timeLabel(time)}\nCódigo da solicitação: ${data}`;feedback.style.color='var(--green)';feedback.textContent='Horário reservado por 10 minutos! Abrindo o WhatsApp para você enviar a solicitação.';await loadSlots();window.open(`https://wa.me/5579996720257?text=${encodeURIComponent(message)}`,'_blank','noopener');});
   const menu=document.querySelector('.menu-toggle');menu.addEventListener('click',()=>{document.querySelector('.topbar').classList.toggle('menu-open')});document.querySelectorAll('.topbar nav a').forEach(a=>a.addEventListener('click',()=>document.querySelector('.topbar').classList.remove('menu-open')));
   renderSlots();
 })();
